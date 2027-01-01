@@ -1,0 +1,29 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the recorded gh version
+        run: echo "EOS_TEST_GH=$(python3 tests/gh_release.py "$(cat tests/gh-version)" "$RUNNER_TEMP/gh")" >> "$GITHUB_ENV"
+      # /bin/bash is version 3.2 on macOS, which is what most Macs run eos with.
+      - run: python3 tests/test_eos.py
+        env:
+          EOS_TEST_BASH: /bin/bash
+      - run: python3 tests/test_watch_gh.py
