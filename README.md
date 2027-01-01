@@ -9,9 +9,10 @@ This is a personal tool, open-sourced in case the pattern is useful. The install
 ## Install
 
 ```bash
-brew tap pedropipehitter/eos
-brew install eos
+brew install pedropipehitter/eos/eos
 ```
+
+Use the full name. Since version 6, Homebrew refuses to load a short name from a third-party tap until you trust it, and the full name trusts this formula only.
 
 Requires `gh` authenticated against an account with read access to the release repo. Homebrew installs `gh` as a dependency. Run `gh auth login` once if you have not done so already.
 
@@ -23,7 +24,7 @@ eos get [--pc|--mac] <version>      download the installer for that version
 eos latest [--pc|--mac] [major]     download newest overall, or newest in a major line
 eos installed                       list local downloads with sizes
 eos rm <version>                    delete one local version
-eos clean                           keep newest local version, delete the rest
+eos clean                           keep newest downloaded version, delete the rest
 ```
 
 Platform defaults to `--mac` (`Eos-vX.Y.Z-Mac.pkg`). Use `--pc` for the Windows installer (`Eos-vX.Y.Z-PC.exe`), which is also what ETC consoles run. Mac and PC files for the same version live in the same tag folder, so grabbing both is safe.
@@ -46,6 +47,16 @@ eos clean                 # keep one version folder, drop the rest
 Downloads land in `${EOS_HOME:-$HOME/.eos}/versions/<tag>/`.
 
 The private-repo caveat is load-bearing. Without read access to `pedropipehitter/eos-software`, `list`, `get`, and `latest` will fail. The local commands (`installed`, `rm`, `clean`) work regardless.
+
+`eos clean` keeps the newest version folder that holds an installer. A download that fails or is interrupted leaves your existing files as they were.
+
+## Tests
+
+```bash
+python3 tests/test_eos.py
+```
+
+The tests run `eos` with a real `gh` against a local stand-in for the GitHub API, so they need no account or network. `tests/gh-version` records the last `gh` version they passed with. A weekly workflow runs them against newer `gh` releases and opens an issue when one works or breaks.
 
 ## License
 
