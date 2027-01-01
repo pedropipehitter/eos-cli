@@ -10,25 +10,30 @@ ROOT="${EOS_HOME:-$HOME/.eos}/versions"
 die() { echo "eos: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "missing dependency: $1"; }
 
-need gh
+# Downloads are staged here and moved into place once complete.
+STAGE=""
+trap '[[ -z "$STAGE" ]] || rm -rf "$STAGE"' EXIT
 
 normalize_tag() {
   local v="$1"
   [[ -z "$v" ]] && die "version required"
   [[ "$v" == v* ]] || v="v$v"
+  [[ "$v" =~ ^v[0-9][0-9A-Za-z._-]*$ ]] || die "not a version: $1"
   printf '%s' "$v"
 }
 
 cmd_list() {
+  need gh
   gh release list -R "$REPO" -L 100
 }
 
 cmd_get() {
-  local platform=mac pattern='*Mac*' args=()
+  need gh
+  local platform=mac pattern='*Mac.pkg' args=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --pc)  platform=pc;  pattern='*PC*';  shift ;;
-      --mac) platform=mac; pattern='*Mac*'; shift ;;
+      --pc)  platform=pc;  pattern='*PC.exe';  shift ;;
+      --mac) platform=mac; pattern='*Mac.pkg'; shift ;;
       --)    shift; args+=("$@"); break ;;
       -*)    die "unknown flag: $1" ;;
       *)     args+=("$1"); shift ;;
@@ -38,13 +43,17 @@ cmd_get() {
   local tag dest
   tag=$(normalize_tag "${args[0]}")
   dest="$ROOT/$tag"
-  mkdir -p "$dest"
+  mkdir -p "$ROOT"
+  STAGE=$(mktemp -d "${ROOT%/versions}/download.XXXXXX")
   echo "Downloading $tag ($platform) to $dest"
-  gh release download "$tag" -R "$REPO" -D "$dest" --pattern "$pattern" --clobber
+  gh release download "$tag" -R "$REPO" -D "$STAGE" --pattern "$pattern"
+  mkdir -p "$dest"
+  mv -f "$STAGE"/* "$dest"/
   ls -lh "$dest"
 }
 
 cmd_latest() {
+  need gh
   local platform_flag="" major="" args=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -57,8 +66,9 @@ cmd_latest() {
   if [[ -z "$major" ]]; then
     tag=$(gh release view -R "$REPO" --json tagName -q .tagName)
   else
-    tag=$(gh release list -R "$REPO" -L 200 --json tagName -q '.[].tagName' \
-          | grep -E "^v${major}\." \
+    tag=$(gh release list -R "$REPO" -L 200 --exclude-drafts --exclude-pre-releases \
+            --json tagName -q '.[].tagName' \
+          | { grep -E "^v${major}\." || true; } \
           | sort -V \
           | tail -1)
     [[ -n "$tag" ]] || die "no releases found for major version $major"
@@ -89,12 +99,19 @@ cmd_rm() {
 }
 
 cmd_clean() {
-  [[ -d "$ROOT" ]] || { echo "(nothing to clean)"; return 0; }
-  local keep
-  keep=$(ls -1 "$ROOT" 2>/dev/null | sort -V | tail -1) || true
+  # Only version folders count, and only one holding an installer can be kept.
+  local dir keep="" tags
+  tags=$(for dir in "$ROOT"/v[0-9]*/; do
+           dir="${dir%/}"
+           if [[ -n "$(find "$dir" -type f -size +0 \
+                         \( -name '*.pkg' -o -name '*.dmg' -o -name '*.exe' \) 2>/dev/null)" ]]; then
+             echo "${dir##*/}"
+           fi
+         done)
+  keep=$(sort -V <<<"$tags" | tail -1)
   [[ -n "$keep" ]] || { echo "(nothing to clean)"; return 0; }
   echo "Keeping $keep"
-  find "$ROOT" -mindepth 1 -maxdepth 1 -type d ! -name "$keep" -print -exec rm -rf {} +
+  find "$ROOT" -mindepth 1 -maxdepth 1 -type d -name 'v[0-9]*' ! -name "$keep" -print -exec rm -rf {} +
 }
 
 usage() {
